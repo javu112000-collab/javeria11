@@ -25,6 +25,20 @@ export function ActiveCompanies({ search = "" }) {
         };
     fetchCompanies();
     fetchContacts();
+    // listen for contact changes (add/edit/delete) and refresh companies
+    const onContactsUpdated = () => {
+        fetchCompanies();
+        fetchContacts(); // Also refresh contacts to get updated counts
+    };
+    const onCompaniesUpdated = () => {
+        fetchCompanies();
+    };
+    window.addEventListener('contactsUpdated', onContactsUpdated);
+    window.addEventListener('companiesUpdated', onCompaniesUpdated);
+    return () => {
+        window.removeEventListener('contactsUpdated', onContactsUpdated);
+        window.removeEventListener('companiesUpdated', onCompaniesUpdated);
+    };
     }, []);
 
     const fetchCompanies = async () => {

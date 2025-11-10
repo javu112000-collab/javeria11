@@ -250,16 +250,16 @@ const handleLogin = async (req, res) => {
       }
 
       console.log('Login successful for:', email);
-      return res.json({ ok: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+      return res.json({ ok: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, profileImage: user.profile_image } });
     } catch (dbErr) {
       console.error('Database login failed, trying demo fallback:', dbErr.message);
       
       // Demo fallback only if database is completely unavailable
       if (email === 'admin@example.com' && password === 'admin123') {
-        return res.json({ ok: true, user: { id: 1, name: 'Admin', email: 'admin@example.com', role: 'admin' } });
+        return res.json({ ok: true, user: { id: 1, name: 'Admin', email: 'admin@example.com', role: 'admin', profileImage: null } });
       }
       if (email === 'user@example.com' && password === 'password123') {
-        return res.json({ ok: true, user: { id: 2, name: 'User', email: 'user@example.com', role: 'user' } });
+        return res.json({ ok: true, user: { id: 2, name: 'User', email: 'user@example.com', role: 'user', profileImage: null } });
       }
       
       return res.status(503).json({ 
@@ -514,9 +514,14 @@ const safeQuery = async (query, params = []) => {
       email TEXT UNIQUE NOT NULL,
       password VARCHAR(255) NOT NULL,
       role TEXT DEFAULT 'user',
+      profile_image TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`);
     console.log('Ensured users table exists');
+    
+    // Add profile_image column if it doesn't exist
+    await db.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image TEXT`);
+    console.log('Ensured profile_image column exists');
 
     // Ensure a default admin account exists for development
     try {
@@ -711,6 +716,7 @@ app.get("/api/activities", async (req, res) => {
     const { rows } = await db.query("SELECT * FROM activities ORDER BY id DESC");
     res.json(rows);
   } catch (err) {
+    console.error('Activities fetch error:', err);
     res.json([
       { type: "Meeting", title: "Kickoff with ABC Corp", timestamp: "2025-07-24 10:00" },
       { type: "Call", title: "Call with XYZ Pvt Ltd", timestamp: "2025-07-25 14:30" }
@@ -754,6 +760,7 @@ app.get("/api/reminders", async (req, res) => {
     const { rows } = await db.query("SELECT * FROM reminders ORDER BY id DESC");
     res.json(rows);
   } catch (err) {
+    console.error('Reminders fetch error:', err);
     res.json([
       { task: "Call Client", due: "Tomorrow" },
       { task: "Send ESG Update", due: "2 days" }
@@ -967,25 +974,75 @@ app.put("/api/contacts/:id", async (req, res) => {
   }
 });
 app.delete("/api/contacts/:id", async (req, res) => {
+  const client = await db.connect();
   try {
-    await db.query("DELETE FROM contacts WHERE id = $1", [req.params.id]);
+    await client.query('BEGIN');
+    
+    // Get the contact's company before deleting
+    const contactResult = await client.query("SELECT company FROM contacts WHERE id = $1", [req.params.id]);
+    
+    if (contactResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: "Contact not found" });
+    }
+    
+    const company = contactResult.rows[0].company;
+    console.log('🗑️ Deleting contact with company:', company);
+    
+    // Delete the contact
+    const deleteResult = await client.query("DELETE FROM contacts WHERE id = $1", [req.params.id]);
+    console.log('Contact deleted, rows affected:', deleteResult.rowCount);
+    
+    // If contact had a company, check if it was the last contact for that company
+    if (company && company.trim() !== '') {
+      const remainingContacts = await client.query("SELECT COUNT(*) as count FROM contacts WHERE company = $1", [company]);
+      const remainingCount = parseInt(remainingContacts.rows[0].count);
+      console.log('Remaining contacts for company', company + ':', remainingCount);
+      
+      if (remainingCount === 0) {
+        // Delete the company if no contacts remain
+        console.log('No contacts remaining for company:', company, '- proceeding to delete company');
+        const companyDeleteResult = await client.query("DELETE FROM companies WHERE name = $1", [company]);
+        console.log('Company auto-deletion result - rows affected:', companyDeleteResult.rowCount);
+        if (companyDeleteResult.rowCount > 0) {
+          console.log('✅ Successfully auto-deleted company:', company);
+        } else {
+          console.log('⚠️ No company found to delete with name:', company);
+        }
+      } else {
+        console.log('Company', company, 'still has', remainingCount, 'contacts - not deleting');
+      }
+    } else {
+      console.log('Contact had no company or empty company name - skipping company deletion check');
+    }
+    
+    await client.query('COMMIT');
     res.json({ success: true });
   } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Contact deletion error:', err);
     res.status(500).json({ error: "Database error" });
+  } finally {
+    client.release();
   }
 });
 
 // --- Leads Endpoints ---
 app.get("/api/leads", async (req, res) => {
   try {
-    // Optional filtering by owner: /api/leads?owner=username
-    const owner = req.query.owner;
-    if (owner) {
-      const { rows } = await db.query("SELECT * FROM leads WHERE owner = $1 ORDER BY id DESC", [owner]);
+    const { role, userId } = req.query;
+    
+    if (role === 'admin') {
+      const { rows } = await db.query("SELECT * FROM leads ORDER BY id DESC");
       return res.json(rows);
     }
-    const { rows } = await db.query("SELECT * FROM leads ORDER BY id DESC");
-    res.json(rows);
+    
+    if (userId) {
+      const { rows } = await db.query("SELECT * FROM leads WHERE owner = $1 ORDER BY id DESC", [userId]);
+      return res.json(rows);
+    }
+    
+    res.json([]);
   } catch (err) {
     console.error('Failed to fetch leads:', err && err.stack ? err.stack : err);
     res.status(500).json({ error: "Database error", details: err && err.message ? err.message : String(err) });
@@ -1102,10 +1159,22 @@ app.get("/api/notifications", async (req, res) => {
     const { rows } = await db.query("SELECT * FROM notifications ORDER BY id DESC");
     res.json(rows);
   } catch (err) {
+    console.error('Notifications fetch error:', err);
     res.json([
       { type: "Alert", title: "New compliance deadline", timestamp: "2025-07-28 09:00" },
       { type: "Reminder", title: "Submit Q2 ESG report", timestamp: "2025-07-27 16:30" }
     ]);
+  }
+});
+
+// Get notifications count
+app.get("/api/notifications/count", async (req, res) => {
+  try {
+    const { rows } = await db.query("SELECT COUNT(*) as count FROM notifications WHERE read = false");
+    res.json({ count: parseInt(rows[0].count) });
+  } catch (err) {
+    console.error('Notifications count error:', err);
+    res.json({ count: 0 });
   }
 });
 app.post("/api/notifications", async (req, res) => {
@@ -1574,6 +1643,37 @@ app.delete('/api/users/:id', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     console.error('Delete user (DELETE) failed:', err);
+    res.status(500).json({ ok: false, error: 'Database error' });
+  }
+});
+
+// Update user profile image
+app.put('/api/users/profile-image', async (req, res) => {
+  const { userId, profileImage } = req.body;
+  if (!userId || !profileImage) {
+    return res.status(400).json({ ok: false, error: 'userId and profileImage required' });
+  }
+  try {
+    await db.query('UPDATE users SET profile_image = $1 WHERE name = $2 OR email = $2', [profileImage, userId]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Update profile image failed:', err);
+    res.status(500).json({ ok: false, error: 'Database error' });
+  }
+});
+
+// Get user profile image
+app.get('/api/users/profile-image/:userId', async (req, res) => {
+  const { userId } = req.params;
+  try {
+    const { rows } = await db.query('SELECT profile_image FROM users WHERE name = $1 OR email = $1', [userId]);
+    if (rows.length > 0 && rows[0].profile_image) {
+      res.json({ profileImage: rows[0].profile_image });
+    } else {
+      res.json({ profileImage: null });
+    }
+  } catch (err) {
+    console.error('Get profile image failed:', err);
     res.status(500).json({ ok: false, error: 'Database error' });
   }
 });

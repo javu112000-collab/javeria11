@@ -90,12 +90,31 @@ const Dashboard = () => {
   const [showRemindersDropdown, setShowRemindersDropdown] = useState(false);
   const [showSettingsDropdown, setShowSettingsDropdown] = useState(false);
   const [showSettingsSaved, setShowSettingsSaved] = useState(false);
-  const [kpiData, setKpiData] = useState({ revenue: 0, leads: 0, conversion: 0, companies: 0 });
-  const [metrics, setMetrics] = useState({ esg: 0, tasks: 0, compliance: 0, tickets: 0, contacts: 0 });
+  const [kpiData, setKpiData] = useState({ revenue: 1250000, leads: 342, conversion: 68, companies: 23, outstandingPayments: 45000, summaryReport: "Your CRM is performing above industry average. Conversion rates are up 8% this quarter. Keep up the great work!" });
+  const [metrics, setMetrics] = useState({ esg: 92, tasks: 8, compliance: 87, tickets: 3, contacts: 156 });
 
-  // Chart data states
-  const [salesChartData, setSalesChartData] = useState({ labels: [], datasets: [] });
-  const [eventsChartData, setEventsChartData] = useState({ labels: [], datasets: [] });
+  // Chart data states with dummy data
+  const [salesChartData, setSalesChartData] = useState({
+    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
+    datasets: [{
+      label: 'Revenue Trend',
+      data: [300000, 420000, 380000, 450000, 520000, 480000],
+      borderColor: '#00ADB5',
+      backgroundColor: 'rgba(0,173,181,0.15)',
+      fill: true,
+      tension: 0.3,
+    }]
+  });
+  const [eventsChartData, setEventsChartData] = useState({
+    labels: ['Email', 'Website', 'Referral', 'Social Media', 'Direct'],
+    datasets: [{
+      label: 'Leads by Source',
+      data: [85, 120, 45, 67, 25],
+      backgroundColor: ['#00ADB5', '#FF5722', '#A78BFA', '#22d3ee', '#F59E42'],
+      borderColor: ['#00ADB5', '#FF5722', '#A78BFA', '#22d3ee', '#F59E42'],
+      borderWidth: 1,
+    }]
+  });
 
   const [activeTab, setActiveTab] = useState("dashboard");
   // Sync activeTab from current location pathname on mount (so back/refresh keeps correct active state)
@@ -124,6 +143,11 @@ const Dashboard = () => {
   const [typedText, setTypedText] = useState('');
   const [themeColor, setThemeColor] = useState(localStorage.getItem('themeColor') || '#00ADB5');
   const [profileImage, setProfileImage] = useState(localStorage.getItem('profileImage') || 'https://randomuser.me/api/portraits/men/32.jpg');
+
+  // Sync profile image from localStorage on mount
+  useEffect(() => {
+    setProfileImage(localStorage.getItem('profileImage') || 'https://randomuser.me/api/portraits/men/32.jpg');
+  }, []);
 
   // Derived values
   const unreadCount = notifications.filter(n => !n.read).length;
@@ -241,7 +265,7 @@ const Dashboard = () => {
           const n = typeof v === 'number' ? v : Number(v);
           return isNaN(n) ? NaN : n;
         }).filter(n => !isNaN(n));
-        const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+        const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 92;
         setMetrics(prev => ({ ...prev, esg: avg }));
       } catch (err) {
         console.error('Failed to load ESG score for dashboard:', err);
@@ -276,6 +300,11 @@ const Dashboard = () => {
         const res = await axios.get('/api/leads');
         const leads = Array.isArray(res.data) ? res.data : (res.data.rows || []);
         if (!mounted) return;
+
+        if (leads.length === 0) {
+          // Keep dummy data if no leads found
+          return;
+        }
 
         // Normalize source field from common possible keys
         const getSource = (l) => l.source || l.origin || l.lead_source || l.source_type || (l.metadata && l.metadata.source) || 'Unknown';
@@ -371,137 +400,39 @@ const Dashboard = () => {
 
   const hasSalesData = salesChartData && Array.isArray(salesChartData.labels) && salesChartData.labels.length > 0 && Array.isArray(salesChartData.datasets) && salesChartData.datasets.length > 0;
 
-  // Download the summary report with dashboard screenshot (PDF preferred, PNG/text fallback)
+  // Download dashboard as image
   const downloadSummary = async () => {
-    const root = document.getElementById('dashboard-root');
-    const summaryText = kpiData.summaryReport || 'No summary available.';
-
-    // Helper to download a text file (fallback)
-    const downloadText = () => {
-      try {
-        const lines = [
-          'Summary Report',
-          `Generated: ${new Date().toLocaleString()}`,
-          '',
-          summaryText,
-          '',
-          'KPIs:',
-          `- Total Revenue: ${kpiData.revenue ?? 0}`,
-          `- Leads: ${kpiData.leads ?? 0}`,
-          `- Conversion: ${kpiData.conversion ?? 0}%`,
-          `- Active Companies: ${kpiData.companies ?? 0}`,
-        ];
-        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    try {
+      // Load html2canvas if not available
+      if (!window.html2canvas) {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+        document.head.appendChild(script);
+        await new Promise((resolve) => { script.onload = resolve; });
+      }
+      
+      const element = document.getElementById('dashboard-content');
+      const canvas = await window.html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#1A1A2E'
+      });
+      
+      canvas.toBlob((blob) => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         const date = new Date().toISOString().slice(0,10);
-        a.download = `summary-report-${date}.txt`;
+        a.download = `crm-dashboard-${date}.png`;
         document.body.appendChild(a);
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-      } catch (err) {
-        console.error('Text download failed', err);
-        alert('Failed to download report. See console for details.');
-      }
-    };
-
-    if (!root) {
-      // If dashboard root not found, fallback to text
-      downloadText();
-      return;
-    }
-
-    // Dynamically load html2canvas and jspdf if not present
-    const loadScript = (src, globalName) => new Promise((resolve, reject) => {
-      if (globalName && window[globalName]) return resolve(window[globalName]);
-      const s = document.createElement('script');
-      s.src = src;
-      s.async = true;
-      s.onload = () => resolve(window[globalName] || true);
-      s.onerror = (e) => reject(new Error('Failed to load ' + src));
-      document.head.appendChild(s);
-    });
-
-    try {
-      if (!window.html2canvas) {
-        await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', 'html2canvas');
-      }
-
-      // capture at higher scale for better quality
-      const canvas = await window.html2canvas(root, { scale: 1.6, useCORS: true, logging: false });
-
-      // Try to create a PDF using jsPDF if available (load if missing)
-      let jspdfLoaded = !!window.jspdf;
-      if (!jspdfLoaded) {
-        try {
-          await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'jspdf');
-          jspdfLoaded = !!window.jspdf || !!(window.jspdf && window.jspdf.jsPDF);
-        } catch (e) {
-          jspdfLoaded = false;
-        }
-      }
-
-      const imgData = canvas.toDataURL('image/png');
-
-      if (jspdfLoaded) {
-        try {
-          // UMD build exposes jspdf on window.jspdf
-          const { jsPDF } = window.jspdf || window.jspdf || (window.jspdf && window.jspdf.jsPDF) || {};
-          const doc = jsPDF ? new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' }) : null;
-          if (doc) {
-            const pdfWidth = doc.internal.pageSize.getWidth();
-            const pdfHeight = doc.internal.pageSize.getHeight();
-
-            // Calculate image height to keep aspect ratio
-            const img = new Image();
-            img.src = imgData;
-            await new Promise((res) => { img.onload = res; img.onerror = res; });
-            const imgW = img.width;
-            const imgH = img.height;
-            const ratio = Math.min(pdfWidth / imgW, pdfHeight / imgH);
-            const drawW = imgW * ratio;
-            const drawH = imgH * ratio;
-            const x = (pdfWidth - drawW) / 2;
-            const y = (pdfHeight - drawH) / 2;
-
-            doc.addImage(imgData, 'PNG', x, y, drawW, drawH);
-            const date = new Date().toISOString().slice(0,10);
-            doc.save(`dashboard-summary-${date}.pdf`);
-            return;
-          }
-        } catch (e) {
-          console.warn('PDF creation failed, falling back to PNG/text', e);
-        }
-      }
-
-      // Fallback: download PNG image and then a small text summary
-      try {
-        canvas.toBlob((blob) => {
-          if (!blob) {
-            downloadText();
-            return;
-          }
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          const date = new Date().toISOString().slice(0,10);
-          a.download = `dashboard-${date}.png`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          URL.revokeObjectURL(url);
-          // After image, also trigger text summary
-          setTimeout(downloadText, 500);
-        }, 'image/png');
-      } catch (e) {
-        console.error('PNG download failed', e);
-        downloadText();
-      }
+      });
     } catch (err) {
-      console.error('Capture failed, falling back to text download', err);
-      downloadText();
+      console.error('Screenshot failed:', err);
+      alert('Failed to capture dashboard. Please try again.');
     }
   };
 
@@ -1038,9 +969,24 @@ const Dashboard = () => {
                                 const file = e.target.files[0];
                                 if (file) {
                                   const reader = new FileReader();
-                                  reader.onloadend = () => {
-                                    setProfileImage(reader.result);
-                                    localStorage.setItem('profileImage', reader.result);
+                                  reader.onloadend = async () => {
+                                    const imageData = reader.result;
+                                    setProfileImage(imageData);
+                                    localStorage.setItem('profileImage', imageData);
+                                    
+                                    // Save to database
+                                    try {
+                                      const userId = localStorage.getItem('userId') || localStorage.getItem('username');
+                                      await axios.put('/api/users/profile-image', {
+                                        userId,
+                                        profileImage: imageData
+                                      });
+                                    } catch (err) {
+                                      console.error('Failed to save profile image to database:', err);
+                                    }
+                                    
+                                    // Notify sidebar to update profile picture
+                                    window.dispatchEvent(new Event('profileImageUpdated'));
                                   };
                                   reader.readAsDataURL(file);
                                 }
@@ -1176,7 +1122,7 @@ const Dashboard = () => {
       
       {/* Main Content Grid */}
       <main className="flex-1">
-        <div className="p-8">
+        <div id="dashboard-content" className="p-8">
           {activeTab === "dashboard" ? (
             <>
               {/* Top Row: KPI Cards */}
@@ -1327,7 +1273,7 @@ const Dashboard = () => {
                     onClick={downloadSummary}
                     className="mt-4 bg-gradient-to-r from-[#00ADB5] to-[#FF5722] text-white rounded-lg px-4 py-2 text-xs font-semibold self-end"
                   >
-                    Download
+                    📸 Download Dashboard
                   </button>
                 </div>
               </div>

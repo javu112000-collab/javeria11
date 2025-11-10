@@ -91,6 +91,20 @@ export default function ActivityTracker() {
     try {
       // Try backend first
       await axios.post("/api/activities", newActivity);
+      
+      // Create notification for the activity
+      try {
+        await axios.post("/api/notifications", {
+          type: "activity",
+          title: `${newActivity.type}: ${newActivity.title}`,
+          message: `New ${newActivity.type.toLowerCase()} logged: ${newActivity.title}${newActivity.outcome ? ` - Outcome: ${newActivity.outcome}` : ''}`,
+          timestamp: new Date().toISOString(),
+          read: false
+        });
+      } catch (notifErr) {
+        console.error("Failed to create notification for activity", notifErr);
+      }
+      
       await fetchActivities();
     } catch (err) {
       console.error("Failed to add activity, using demo mode", err);

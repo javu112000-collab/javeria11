@@ -30,11 +30,16 @@ export default function Login() {
       if (response.ok && data.ok) {
         localStorage.setItem('role', data.user.role || 'user');
         localStorage.setItem('username', data.user.name || email.split('@')[0]);
+        localStorage.setItem('userId', data.user.id || data.user.name || email.split('@')[0]);
         localStorage.setItem('email', email);
         localStorage.setItem('isAuthenticated', 'true');
+        // Save profile image from database
+        if (data.user.profileImage) {
+          localStorage.setItem('profileImage', data.user.profileImage);
+        }
         navigate('/dashboard');
       } else {
-        setError(data.message || 'Invalid credentials');
+        setError(data.error || data.message || 'Invalid credentials');
       }
     } catch (error) {
       console.error('Login error:', error);

@@ -211,21 +211,26 @@ function Notifications() {
 									? "border-blue-400"
 									: n.type === "reminder"
 									? "border-yellow-400"
+									: n.type === "activity"
+									? "border-purple-400"
 									: "border-green-400"
 							} flex items-center justify-between transition-all animate-slide-in`}
 							style={{ animationDelay: `${idx * 0.1}s` }}
 						>
-							<div>
-								<span className="font-semibold">
+							<div className="text-white">
+								<span className="font-semibold text-white">
 									{n.type === "report" && "📄 "}
 									{n.type === "reminder" && "⏰ "}
 									{n.type === "company" && "🏢 "}
+									{n.type === "activity" && "📝 "}
 								</span>
 								{n.type === "reminder" && n.title && n.message
-									? (<span>{n.message}<br /><span className="text-xs text-yellow-300">Task: {n.title}</span></span>)
-									: n.message}
+									? (<span className="text-white">{n.message}<br /><span className="text-xs text-yellow-300">Task: {n.title}</span></span>)
+									: n.type === "activity" && n.title && n.message
+									? (<span className="text-white"><strong>{n.title}</strong><br /><span className="text-xs text-blue-300">{n.message}</span></span>)
+									: <span className="text-white">{n.message}</span>}
 								<div className="text-xs text-purple-200 mt-1">
-									{n.time}
+									{n.timestamp || n.time}
 								</div>
 							</div>
 							{!n.read && (

@@ -23,8 +23,9 @@ const DashboardLayout = () => {
 	const themeColor = localStorage.getItem('themeColor') || '#00ADB5';
 	const username = localStorage.getItem('username') || 'User';
 	const role = localStorage.getItem('role') || 'user';
+	const [profileImage, setProfileImage] = useState(localStorage.getItem('profileImage') || 'https://randomuser.me/api/portraits/men/32.jpg');
 
-	// Fetch unread notifications count
+	// Fetch unread notifications count and sync profile image
 	useEffect(() => {
 		const fetchUnreadCount = async () => {
 			try {
@@ -37,10 +38,24 @@ const DashboardLayout = () => {
 			}
 		};
 		
+		// Sync profile image from localStorage on mount
+		setProfileImage(localStorage.getItem('profileImage') || 'https://randomuser.me/api/portraits/men/32.jpg');
+		
 		fetchUnreadCount();
 		// Refresh count every minute
 		const interval = setInterval(fetchUnreadCount, 60000);
-		return () => clearInterval(interval);
+		
+		// Listen for profile image updates from navbar
+		const handleProfileImageUpdate = () => {
+			setProfileImage(localStorage.getItem('profileImage') || 'https://randomuser.me/api/portraits/men/32.jpg');
+		};
+		
+		window.addEventListener('profileImageUpdated', handleProfileImageUpdate);
+		
+		return () => {
+			clearInterval(interval);
+			window.removeEventListener('profileImageUpdated', handleProfileImageUpdate);
+		};
 	}, []);
 
 	// Helper: convert hex to rgba for boxShadow uses
@@ -65,7 +80,7 @@ const DashboardLayout = () => {
 						<span className="text-2xl font-extrabold tracking-wide text-[#00ADB5]"> CRM</span>
 					</div>
 					<div className="flex flex-col items-center mt-2">
-						<img src="https://randomuser.me/api/portraits/men/32.jpg" alt="avatar" className="h-14 w-14 rounded-full border-2" style={{ borderColor: themeColor }} />
+						<img src={profileImage} alt="avatar" className="h-14 w-14 rounded-full border-2 object-cover" style={{ borderColor: themeColor }} />
 						<div className="text-base font-bold text-white mt-2">{username}</div>
 						<div className="text-xs" style={{ color: themeColor, fontWeight: 600 }}>{role.charAt(0).toUpperCase() + role.slice(1)}</div>
 					</div>
@@ -106,7 +121,13 @@ const DashboardLayout = () => {
 					})}
 					<button
 						onClick={() => {
+							// Preserve profile image and theme settings
+							const profileImage = localStorage.getItem('profileImage');
+							const themeColor = localStorage.getItem('themeColor');
 							localStorage.clear();
+							// Restore preserved settings
+							if (profileImage) localStorage.setItem('profileImage', profileImage);
+							if (themeColor) localStorage.setItem('themeColor', themeColor);
 							window.location.href = "/login";
 						}}
 						className="block w-full mt-8 bg-gradient-to-r from-[#00ADB5] to-[#FF5722] text-white font-bold py-2 rounded-xl shadow-lg hover:scale-105 transition-transform"

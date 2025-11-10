@@ -66,6 +66,8 @@ export default function Contacts({ search = "" }) {
 				// otherwise refresh from server to sync
 				fetchContacts();
 			}
+			// notify other pages (companies) to refresh their data
+			try { window.dispatchEvent(new Event('contactsUpdated')); } catch (e) { /* ignore */ }
 		} catch (err) {
 			// Server failed: keep optimistic contact locally so UI remains usable
 			console.error('Add contact failed on server, keeping local entry:', err?.response?.data || err.message || err);
@@ -99,6 +101,11 @@ export default function Contacts({ search = "" }) {
 				return s;
 			});
 			fetchContacts();
+			// notify other pages (companies) to refresh their data - this triggers company list refresh
+			try { 
+				window.dispatchEvent(new Event('contactsUpdated'));
+				window.dispatchEvent(new Event('companiesUpdated')); // Add this to ensure companies refresh
+			} catch (e) { /* ignore */ }
 		} catch (err) {
 			console.error('Failed to delete contact on server:', err?.response?.data || err.message || err);
 			// revert UI
@@ -161,6 +168,8 @@ export default function Contacts({ search = "" }) {
 					}
 					await axios.put(`/api/contacts/${id}`, contactToSend);
 					fetchContacts();
+					// notify other pages (companies) to refresh their data
+					try { window.dispatchEvent(new Event('contactsUpdated')); } catch (e) { /* ignore */ }
 						setEditingId(null);
 						setEditContact({
 							name: "",
