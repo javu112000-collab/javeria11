@@ -101,11 +101,8 @@ export default function Contacts({ search = "" }) {
 				return s;
 			});
 			fetchContacts();
-			// notify other pages (companies) to refresh their data - this triggers company list refresh
-			try { 
-				window.dispatchEvent(new Event('contactsUpdated'));
-				window.dispatchEvent(new Event('companiesUpdated')); // Add this to ensure companies refresh
-			} catch (e) { /* ignore */ }
+			// notify other pages (companies) to refresh their data
+			try { window.dispatchEvent(new Event('contactsUpdated')); } catch (e) { /* ignore */ }
 		} catch (err) {
 			console.error('Failed to delete contact on server:', err?.response?.data || err.message || err);
 			// revert UI
